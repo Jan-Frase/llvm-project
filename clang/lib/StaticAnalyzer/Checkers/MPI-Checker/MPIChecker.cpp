@@ -37,8 +37,8 @@ static bool isArray(SVal CountSVal) {
 
 void MPIChecker::checkDoubleNonblocking(const CallEvent &PreCallEvent,
                                         CheckerContext &Ctx) const {
-  PreCallEvent.dump();
-  Ctx.getState()->dump();
+  // PreCallEvent.dump();
+  // Ctx.getState()->dump();
   if (!FuncClassifier->isNonBlockingType(PreCallEvent.getCalleeIdentifier())) {
     return;
   }
@@ -61,7 +61,7 @@ void MPIChecker::checkDoubleNonblocking(const CallEvent &PreCallEvent,
 
     if (!ErrorNode)
       return;
-    BReporter.reportDoubleNonblocking(PreCallEvent, *Req, MR, ErrorNode,
+    BReporter.reportDoubleNonblocking(PreCallEvent, *OldReq, RequestRegion, ErrorNode,
                                       Ctx.getBugReporter());
   }
 
@@ -257,18 +257,30 @@ void MPIChecker::checkArrayAccess(const SVal AccessLoc, bool IsLoad, const Stmt 
   const auto EndIndex = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_Add, StartIndex, Msg.MsgCount.castAs<NonLoc>(), StartIndex.getType(Ctx.getASTContext())).castAs<NonLoc>();
   const auto AccessIndex = AccessLoc.getAsRegion()->getAs<ElementRegion>()->getIndex();
 
+  llvm::errs() << "\n\nStartIdx:";
+  StartIndex.dump();
+  llvm::errs() << "\n\nEndIdx:";
+  EndIndex.dump();
+  llvm::errs() << "\n\nAccessIdx:";
+  AccessIndex.dump();
+
   const auto IsAfterStart = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_GE, AccessIndex, StartIndex, Ctx.getSValBuilder().getConditionType());
   const auto IsBeforeEnd = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_LT, AccessIndex, EndIndex, Ctx.getSValBuilder().getConditionType());
 
-  const auto IsInbetween = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_And, IsAfterStart.castAs<NonLoc>(), IsBeforeEnd.castAs<NonLoc>(), Ctx.getSValBuilder().getConditionType());
+  llvm::errs() << "\n\nIsAfterStart:";
+  IsAfterStart.dump();
+  llvm::errs() << "\n\nIsBeforeEnd:";
+  IsBeforeEnd.dump();
 
-  if (!IsInbetween.isConstant()) {
-    // llvm::errs() << "UBA: Array access is not constant.\n";
-    return;
-  }
+  const auto IsAfter = Ctx.getState()->assume(IsAfterStart.castAs<DefinedSVal>(), true);
+  const auto IsBefore = IsAfter->assume(IsBeforeEnd.castAs<DefinedSVal>(), true);
+  llvm::errs() << "\n\nIsAfter:";
+  IsAfterStart.dump();
+  llvm::errs() << "\n\nIsBefore:";
+  IsBeforeEnd.dump();
 
-  if (const auto S1 = Ctx.getState()->assume(IsInbetween.castAs<DefinedSVal>(), true)) {
-    auto ErrorNode = Ctx.generateNonFatalErrorNode(S1);
+  if (IsBefore) {
+    auto ErrorNode = Ctx.generateNonFatalErrorNode(IsBefore);
     BReporter.reportUnsafeBufferAccess(AccessLoc, IsLoad, Stmt, Ctx, Rqst, RqstRegion, ErrorNode, Ctx.getBugReporter());
     // llvm::errs() << "UBA: Array error!\n";
   }
