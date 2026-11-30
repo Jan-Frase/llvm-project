@@ -1,5 +1,6 @@
 // Message Passing Interface mock header. Mocks MPI constants and functions, in
 // order to make them available in distinct integration test files.
+// Usable from both C and C++ test files.
 
 #define NULL 0
 
@@ -9,11 +10,14 @@ typedef int MPI_Comm;
 typedef int MPI_Request;
 typedef int MPI_Status;
 typedef int MPI_Op;
+typedef long MPI_Aint;
 typedef int int8_t;
 typedef int uint8_t;
 typedef int uint16_t;
 typedef int int64_t;
+#ifdef __cplusplus
 namespace std { template<class T> struct complex { T real; T imag; }; }
+#endif
 
 // mock constants
 #define MPI_DATATYPE_NULL 0
@@ -47,13 +51,33 @@ int MPI_Send(const void *, int, MPI_Datatype, int, int, MPI_Comm);
 int MPI_Recv(void *, int, MPI_Datatype, int, int, MPI_Comm, MPI_Status *);
 int MPI_Isend(const void *, int, MPI_Datatype, int, int, MPI_Comm,
     MPI_Request *);
+int MPI_Issend(const void *, int, MPI_Datatype, int, int, MPI_Comm,
+    MPI_Request *);
+int MPI_Ibsend(const void *, int, MPI_Datatype, int, int, MPI_Comm,
+    MPI_Request *);
+int MPI_Irsend(const void *, int, MPI_Datatype, int, int, MPI_Comm,
+    MPI_Request *);
 int MPI_Irecv(void *, int, MPI_Datatype, int, int, MPI_Comm, MPI_Request *);
 int MPI_Wait(MPI_Request *, MPI_Status *);
+int MPI_Test(MPI_Request *, int *, MPI_Status *);
+int MPI_Type_create_struct(int, const int[], const MPI_Aint[],
+    const MPI_Datatype[], MPI_Datatype *);
+int MPI_Type_commit(MPI_Datatype *);
+int MPI_Type_free(MPI_Datatype *);
 int MPI_Waitall(int, MPI_Request[], MPI_Status[]);
 int MPI_Reduce(const void *, void *, int, MPI_Datatype, MPI_Op, int, MPI_Comm);
 int MPI_Ireduce(const void *, void *, int, MPI_Datatype, MPI_Op, int, MPI_Comm,
     MPI_Request *);
 int MPI_Bcast(void *, int count, MPI_Datatype, int, MPI_Comm);
+int MPI_Ibcast(void *, int, MPI_Datatype, int, MPI_Comm, MPI_Request *);
+int MPI_Igather(const void *, int, MPI_Datatype, void *, int, MPI_Datatype,
+    int, MPI_Comm, MPI_Request *);
+int MPI_Iallgather(const void *, int, MPI_Datatype, void *, int, MPI_Datatype,
+    MPI_Comm, MPI_Request *);
+int MPI_Iscatter(const void *, int, MPI_Datatype, void *, int, MPI_Datatype,
+    int, MPI_Comm, MPI_Request *);
+int MPI_Iallreduce(const void *, void *, int, MPI_Datatype, MPI_Op, MPI_Comm,
+    MPI_Request *);
 int MPI_Iscatterv(const void *, const int[], const int[], MPI_Datatype, void *,
     int, MPI_Datatype, int, MPI_Comm, MPI_Request *);
 int MPI_Iscan(const void *, void *, int, MPI_Datatype, MPI_Op, MPI_Comm,
