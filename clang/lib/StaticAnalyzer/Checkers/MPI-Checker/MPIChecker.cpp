@@ -178,7 +178,6 @@ void MPIChecker::checkUnsafeBufferAccess(SVal AccessLoc, bool IsLoad, const Stmt
       if (!MsgRegion || !AccessRegion)
         continue;
 
-      // llvm::errs() << "UBA: Message Region Check Started.\n";
       // ... if the request is in the sending phase -> no error ...
       if (Rqst.RqstState == Request::Wait) continue;
 
@@ -192,11 +191,8 @@ void MPIChecker::checkUnsafeBufferAccess(SVal AccessLoc, bool IsLoad, const Stmt
       if (MsgRegion->getBaseRegion() != AccessRegion->getBaseRegion())
         continue;
 
-      // llvm::errs() << "UBA: Not immediately discarded.\n";
-
       // ... if it's in the same region -> report error.
       if (MsgRegion == AccessRegion) {
-        // llvm::errs() << "UBA: Same region error.\n";
         const auto *ErrorNode = Ctx.generateNonFatalErrorNode();
         BReporter.reportUnsafeBufferAccess(AccessLoc, IsLoad, Stmt, Ctx, Rqst, RqstRegion, ErrorNode, Ctx.getBugReporter());
         continue;
@@ -205,14 +201,12 @@ void MPIChecker::checkUnsafeBufferAccess(SVal AccessLoc, bool IsLoad, const Stmt
       // Array handling:
       if (MsgRegion->getAs<ElementRegion>() && AccessRegion->getAs<ElementRegion>()
         && MsgRegion->castAs<ElementRegion>()->getSuperRegion() == AccessRegion->castAs<ElementRegion>()->getSuperRegion()) {
-        // llvm::errs() << "UBA: Array check entered.\n";
         checkArrayAccess(AccessLoc, IsLoad, Stmt, Ctx, Rqst, Msg, RqstRegion);
         continue;
       }
 
       // Compound types:
       if (AccessRegion->isSubRegionOf(MsgRegion)) {
-        // llvm::errs() << "UBA: Subregion error.\n";
         auto ErrorNode = Ctx.generateNonFatalErrorNode();
         BReporter.reportUnsafeBufferAccess(AccessLoc, IsLoad, Stmt, Ctx, Rqst, RqstRegion, ErrorNode, Ctx.getBugReporter());
       }
@@ -220,29 +214,46 @@ void MPIChecker::checkUnsafeBufferAccess(SVal AccessLoc, bool IsLoad, const Stmt
   }
 }
 
-void MPIChecker::checkArrayAccess(const SVal AccessLoc, bool IsLoad, const Stmt *Stmt,
+void MPIChecker::checkArrayAccess(const SVal AccessLoc, const bool IsLoad, const Stmt *Stmt,
                                    CheckerContext &Ctx, const Request &Rqst, const Message &Msg, const MemRegion *const RqstRegion) const {
-  const auto StartIndex = Msg.MsgLoc.getAsRegion()->getAs<ElementRegion>()->getIndex();
-  const auto EndIndex = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_Add, StartIndex, Msg.MsgCount.castAs<NonLoc>(), StartIndex.getType(Ctx.getASTContext())).castAs<NonLoc>();
-  const auto AccessIndex = AccessLoc.getAsRegion()->getAs<ElementRegion>()->getIndex();
+  // Cast both start and access loc as element regions.
+  const auto *const StartER = Msg.MsgLoc.getAsRegion()->getAs<ElementRegion>();
+  const auto *const AccessER = AccessLoc.getAsRegion()->getAs<ElementRegion>();
+  if (!StartER || !AccessER) return;
 
+  // Retrieve their indices.
+  const auto AccessIndex = AccessER->getIndex();
+  const auto StartIndex = StartER->getIndex();
+
+  // Build the SVal of the last index based on the start and the length of locked buffer.
+  const auto EndIndex = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_Add, StartIndex, Msg.MsgCount.castAs<NonLoc>(), StartIndex.getType(Ctx.getASTContext())).castAs<NonLoc>();
+  // Build the SVals representing whether the accessed index is both after the start end before the end.
+  // Example:
+  // [0 1 2 3 4 5 6 7 8 9]
+  //    ^       ^       ^
+  //    Start   Access  End
   const auto IsAfterStart = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_GE, AccessIndex, StartIndex, Ctx.getSValBuilder().getConditionType());
   const auto IsBeforeEnd = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_LT, AccessIndex, EndIndex, Ctx.getSValBuilder().getConditionType());
 
-  const auto IsAfter = Ctx.getState()->assume(IsAfterStart.castAs<DefinedSVal>(), true);
-  if (!IsAfter) {
-    return;
-  }
-  const auto IsBefore = IsAfter->assume(IsBeforeEnd.castAs<DefinedSVal>(), true);
-  if (!IsBefore) {
-    return;
-  }
+  // Creates two states representing both options.
+  const auto [IsAfter, IsNotAfter] = Ctx.getState()->assume(IsAfterStart.castAs<DefinedSVal>());
+  // If it is not possible that the access is after the start index -> safe :)
+  if (!IsAfter) return;
+  const auto [IsBefore, IsNotBefore] = IsAfter->assume(IsBeforeEnd.castAs<DefinedSVal>());
+  // If it is not possible that the access is before the end index -> safe :)
+  if (!IsBefore) return;
 
-  if (IsBefore) {
-    auto ErrorNode = Ctx.generateNonFatalErrorNode(IsBefore);
-    BReporter.reportUnsafeBufferAccess(AccessLoc, IsLoad, Stmt, Ctx, Rqst, RqstRegion, ErrorNode, Ctx.getBugReporter());
-    // llvm::errs() << "UBA: Array error!\n";
-  }
+  // At this point we know that the access could be inside the locked range.
+  // However, if IsNotAfter or IsNotBefore is also possible its also possible that it is outside the locked range.
+  //
+  // To reduce false positives we are optimistic here.
+  // The creator of the code we are checking might know something this checker does not, and thus we stop if both options are possible.
+  if (IsNotAfter || IsNotBefore) return;
+
+  // If we are here there is only one option, the access is inside the locked range.
+  // Thus, we report it.
+  const auto *ErrorNode = Ctx.generateNonFatalErrorNode(nullptr);
+  BReporter.reportUnsafeBufferAccess(AccessLoc, IsLoad, Stmt, Ctx, Rqst, RqstRegion, ErrorNode, Ctx.getBugReporter());
 }
 
 const MemRegion *MPIChecker::topRegionUsedByWait(const CallEvent &CE) const {
