@@ -25,16 +25,6 @@ namespace clang {
 namespace ento {
 namespace mpi {
 
-static bool isArray(SVal CountSVal) {
-  if (const auto *CountAPSInt= CountSVal.getAsInteger()) {
-    auto value = CountAPSInt->getExtValue();
-    if (value == 1) {
-      return false;
-    }
-  }
-  return true;
-}
-
 void MPIChecker::checkDoubleNonblocking(const CallEvent &PreCallEvent,
                                         CheckerContext &Ctx) const {
   // PreCallEvent.dump();
@@ -80,19 +70,6 @@ void MPIChecker::checkDoubleNonblocking(const CallEvent &PreCallEvent,
     if (!Buf.isUnknownOrUndef() && !Count.isUnknownOrUndef()) {
       Message Msg(Message::MessageState::FullLocked, Buf, Count, PreCallEvent.getSourceRange());
       NewReq.MsgVec.push_back(Msg);
-
-      /*
-      if (isArray(Count)) {
-        llvm::errs() << "JAN - Array: ";
-        Ctx.getLocation().dump();
-        llvm::errs() << '\n';
-      }
-      else {
-        llvm::errs() << "JAN - Other: ";
-        Ctx.getLocation().dump();
-        llvm::errs() << '\n';
-      }
-       */
     }
   } if (isWriteLocking) {
     const auto BufIndex = FuncClassifier->getWriteLockedBufferIndex(PreCallEvent.getCalleeIdentifier());
@@ -104,19 +81,6 @@ void MPIChecker::checkDoubleNonblocking(const CallEvent &PreCallEvent,
     if (!Buf.isUnknownOrUndef() && !Count.isUnknownOrUndef()) {
       Message Msg(Message::MessageState::WriteLocked, Buf, Count, PreCallEvent.getSourceRange());
       NewReq.MsgVec.push_back(Msg);
-
-      /*
-      if (isArray(Count)) {
-        llvm::errs() << "JAN - Array: ";
-        Ctx.getLocation().dump();
-        llvm::errs() << '\n';
-      }
-      else {
-        llvm::errs() << "JAN - Other: ";
-        Ctx.getLocation().dump();
-        llvm::errs() << '\n';
-      }
-       */
     }
   }
 
@@ -207,8 +171,13 @@ void MPIChecker::checkUnsafeBufferAccess(SVal AccessLoc, bool IsLoad, const Stmt
   auto map = Ctx.getState()->get<RequestMap>();
   for (const auto &[RqstRegion, Rqst] : map) {
     for (Message Msg : Rqst.MsgVec) {
-      auto MsgRegion = Msg.MsgLoc.getAsRegion();
-      auto AccessRegion = AccessLoc.getAsRegion();
+      const auto *MsgRegion = Msg.MsgLoc.getAsRegion();
+      const auto *AccessRegion = AccessLoc.getAsRegion();
+
+      // Cant analyze non-existent regions :d
+      if (!MsgRegion || !AccessRegion)
+        continue;
+
       // llvm::errs() << "UBA: Message Region Check Started.\n";
       // ... if the request is in the sending phase -> no error ...
       if (Rqst.RqstState == Request::Wait) continue;
@@ -257,27 +226,17 @@ void MPIChecker::checkArrayAccess(const SVal AccessLoc, bool IsLoad, const Stmt 
   const auto EndIndex = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_Add, StartIndex, Msg.MsgCount.castAs<NonLoc>(), StartIndex.getType(Ctx.getASTContext())).castAs<NonLoc>();
   const auto AccessIndex = AccessLoc.getAsRegion()->getAs<ElementRegion>()->getIndex();
 
-  llvm::errs() << "\n\nStartIdx:";
-  StartIndex.dump();
-  llvm::errs() << "\n\nEndIdx:";
-  EndIndex.dump();
-  llvm::errs() << "\n\nAccessIdx:";
-  AccessIndex.dump();
-
   const auto IsAfterStart = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_GE, AccessIndex, StartIndex, Ctx.getSValBuilder().getConditionType());
   const auto IsBeforeEnd = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_LT, AccessIndex, EndIndex, Ctx.getSValBuilder().getConditionType());
 
-  llvm::errs() << "\n\nIsAfterStart:";
-  IsAfterStart.dump();
-  llvm::errs() << "\n\nIsBeforeEnd:";
-  IsBeforeEnd.dump();
-
   const auto IsAfter = Ctx.getState()->assume(IsAfterStart.castAs<DefinedSVal>(), true);
+  if (!IsAfter) {
+    return;
+  }
   const auto IsBefore = IsAfter->assume(IsBeforeEnd.castAs<DefinedSVal>(), true);
-  llvm::errs() << "\n\nIsAfter:";
-  IsAfterStart.dump();
-  llvm::errs() << "\n\nIsBefore:";
-  IsBeforeEnd.dump();
+  if (!IsBefore) {
+    return;
+  }
 
   if (IsBefore) {
     auto ErrorNode = Ctx.generateNonFatalErrorNode(IsBefore);
