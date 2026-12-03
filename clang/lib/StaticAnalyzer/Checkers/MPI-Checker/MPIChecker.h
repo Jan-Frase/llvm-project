@@ -41,7 +41,8 @@ public:
       if (Reg.RqstState == Request::Wait) continue;
       for (const auto &message: Reg.MsgVec) {
         if (message.MsgState == Message::Unlocked) continue;
-        SR.markElementIndicesLive(message.MsgLoc.getAsRegion());
+        if (const auto *const region = message.MsgLoc.getAsRegion())
+          SR.markElementIndicesLive(region);
 
         for (const auto *const symbol: message.MsgCount.symbols()) {
           SR.markLive(symbol);
