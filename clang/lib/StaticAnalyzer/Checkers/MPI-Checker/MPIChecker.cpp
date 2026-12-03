@@ -219,12 +219,12 @@ void MPIChecker::checkArrayAccess(const SVal AccessLoc, const bool IsLoad, const
   const auto *const AccessER = AccessLoc.getAsRegion()->getAs<ElementRegion>();
   if (!StartER || !AccessER) return;
 
-  // Retrieve their indices.
-  const auto AccessIndex = AccessER->getIndex();
-  const auto StartIndex = StartER->getIndex();
+  const auto AccessByteOffset = AccessER->getAsArrayOffset();
+  const auto StartByteOffset = AccessER->getAsArrayOffset();
+  const auto MsgCountBytes = Ctx.getSValBuilder().evalBinOp(Ctx.getState(),BO_Mul, Msg.MsgCount, Ctx.getASTContext().getTypeSizeInChars(AccessER->getElementType()), //TODO: Char Type);
 
   // Build the SVal of the last index based on the start and the length of locked buffer.
-  const auto EndIndex = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_Add, StartIndex, Msg.MsgCount.castAs<NonLoc>(), StartIndex.getType(Ctx.getASTContext())).castAs<NonLoc>();
+  const auto EndIndex = Ctx.getSValBuilder().evalBinOpNN(Ctx.getState(), BO_Add, StartByteOffset, Msg.MsgCount.castAs<NonLoc>(), StartByteOffset.getType(Ctx.getASTContext())).castAs<NonLoc>();
   // Build the SVals representing whether the accessed index is both after the start end before the end.
   // Example:
   // [0 1 2 3 4 5 6 7 8 9]
