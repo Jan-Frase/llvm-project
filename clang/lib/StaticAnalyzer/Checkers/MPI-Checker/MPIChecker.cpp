@@ -218,6 +218,8 @@ void MPIChecker::checkArrayAccess(const SVal AccessLoc, const bool IsLoad, const
   const auto *const StartER = Msg.MsgLoc.getAsRegion()->getAs<ElementRegion>();
   const auto *const AccessER = AccessLoc.getAsRegion()->getAs<ElementRegion>();
   if (!StartER || !AccessER) return;
+  // Comparing indices of different data types (e.g. int vs chars) would lead to incorrect warnings.
+  if (StartER->getElementType() != AccessER->getElementType()) return;
 
   // Retrieve their indices.
   const auto AccessIndex = AccessER->getIndex();
