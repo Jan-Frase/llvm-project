@@ -27,8 +27,6 @@ namespace mpi {
 
 void MPIChecker::checkDoubleNonblocking(const CallEvent &PreCallEvent,
                                         CheckerContext &Ctx) const {
-  // PreCallEvent.dump();
-  // Ctx.getState()->dump();
   if (!FuncClassifier->isNonBlockingType(PreCallEvent.getCalleeIdentifier())) {
     return;
   }

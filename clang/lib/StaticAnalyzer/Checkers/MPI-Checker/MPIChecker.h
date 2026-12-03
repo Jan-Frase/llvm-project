@@ -27,11 +27,29 @@ namespace clang {
 namespace ento {
 namespace mpi {
 
-class MPIChecker : public Checker<check::PreCall, check::DeadSymbols, check::Location> {
+class MPIChecker : public Checker<check::PreCall, check::DeadSymbols, check::Location, check::LiveSymbols> {
 public:
   MPIChecker() : BReporter(*this) {}
 
-  // path-sensitive callbacks
+  void checkLiveSymbols(ProgramStateRef State, SymbolReaper &SR) const {
+    const auto Requests = State->get<RequestMap>();
+    if (Requests.isEmpty()) return;
+
+    // Ensure that information about the start and end of a locked buffer
+    // is not garbage collected while we still need it.
+    for (const auto &[RegRegion, Reg]: Requests) {
+      if (Reg.RqstState == Request::Wait) continue;
+      for (const auto &message: Reg.MsgVec) {
+        if (message.MsgState == Message::Unlocked) continue;
+        SR.markElementIndicesLive(message.MsgLoc.getAsRegion());
+
+        for (const auto *const symbol: message.MsgCount.symbols()) {
+          SR.markLive(symbol);
+        }
+      }
+    }
+  }
+
   void checkPreCall(const CallEvent &CE, CheckerContext &Ctx) const {
     dynamicInit(Ctx);
     checkUnmatchedWaits(CE, Ctx);

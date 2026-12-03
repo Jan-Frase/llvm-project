@@ -218,12 +218,16 @@ void isend_write_index_with_zero_count(int i) {
 // alive, otherwise their constraints are lost before the access.
 //===----------------------------------------------------------------------===//
 
+// void clang_analyzer_printState(void);
+
 void isend_write_concrete_index_symbolic_count(int n) {
   int buf[100] = {0};
   MPI_Request req;
   if (n < 10 || n > 100)
     return;
+  // clang_analyzer_printState();
   MPI_Isend(buf, n, MPI_INT, 1, 0, MPI_COMM_WORLD, &req);
+  // clang_analyzer_printState();
   buf[5] = 1;  // expected-warning{{Write to locked buffer}}
   buf[99] = 1; // no-warning (may overlap)
   MPI_Wait(&req, MPI_STATUS_IGNORE);
